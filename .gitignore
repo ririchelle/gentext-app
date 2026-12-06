@@ -9,3 +9,5 @@ wheels/
 # Virtual environments
 .venv
 data/
+app/llm_finetuned/
+app/llm_rl_finetuned/

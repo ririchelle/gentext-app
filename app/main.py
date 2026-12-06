@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from PIL import Image
 from torchvision import transforms
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from app.bigram_model import BigramModel
 from app.embedding_model import EmbeddingModel
@@ -112,6 +113,16 @@ diffusion_model.eval()
 for ema_buf, buf in zip(diffusion_model.ema_network.buffers(), diffusion_model.network.buffers()):
     ema_buf.copy_(buf)
 
+LLM_MODEL_PATH = "app/llm_finetuned"
+llm_tokenizer = AutoTokenizer.from_pretrained(LLM_MODEL_PATH)
+llm_model = AutoModelForCausalLM.from_pretrained(LLM_MODEL_PATH)
+llm_model.eval()
+
+RL_MODEL_PATH = "app/llm_rl_finetuned"
+rl_tokenizer = AutoTokenizer.from_pretrained(RL_MODEL_PATH)
+rl_model = AutoModelForCausalLM.from_pretrained(RL_MODEL_PATH)
+rl_model.eval()
+
 @app.get("/generate-ebm-image")
 def generate_ebm_image():
     initial_noise = torch.rand((1, 3, EBM_IMAGE_SIZE, EBM_IMAGE_SIZE)) * 2 - 1
@@ -142,3 +153,33 @@ def generate_diffusion_image():
     image.save(buffer, format="PNG")
     buffer.seek(0)
     return StreamingResponse(buffer, media_type="image/png")
+
+
+@app.post("/generate_with_llm")
+def generate_with_llm(request: TextGenerationRequest):
+    inputs = llm_tokenizer(request.start_word, return_tensors="pt")
+    with torch.no_grad():
+        output_ids = llm_model.generate(
+            **inputs,
+            max_new_tokens=request.length,
+            do_sample=True,
+            temperature=1.0,
+            pad_token_id=llm_tokenizer.eos_token_id,
+        )
+    generated_text = llm_tokenizer.decode(output_ids[0], skip_special_tokens=True)
+    return {"generated_text": generated_text}
+
+
+@app.post("/generate_with_rl")
+def generate_with_rl(request: TextGenerationRequest):
+    inputs = rl_tokenizer(request.start_word, return_tensors="pt")
+    with torch.no_grad():
+        output_ids = rl_model.generate(
+            **inputs,
+            max_new_tokens=request.length,
+            do_sample=True,
+            temperature=1.0,
+            pad_token_id=rl_tokenizer.eos_token_id,
+        )
+    generated_text = rl_tokenizer.decode(output_ids[0], skip_special_tokens=True)
+    return {"generated_text": generated_text}#
